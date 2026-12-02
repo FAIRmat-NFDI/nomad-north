@@ -13,9 +13,10 @@ on:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
       - '[0-9]+.[0-9]+.[0-9]+'
-  # On PRs to main, only check that the images build. Nothing is pushed.
+  # On PRs, build the images and publish them with a "pr-<number>" tag
+  # (only for PRs from branches in this repo; fork PRs are build-only).
   pull_request:
-    branches: [ "main" ]
+    branches: [ "main", "develop" ]
 
 # Cancel outdated runs when new commits are pushed to the same PR.
 concurrency:
@@ -24,6 +25,9 @@ concurrency:
 
 env:
   REGISTRY: ghcr.io
+  # Push on develop/tag pushes, and on PRs from branches in this repo.
+  # Fork PRs get a read-only GITHUB_TOKEN, so they only build.
+  PUSH: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
 
 jobs:
   build:
@@ -64,10 +68,10 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f95db51fddba0c2d1ec667646a06c2ce06100226 # v3.0.0
 
-      # Login against a Docker registry except on PR
+      # Login against a Docker registry whenever we push
       # https://github.com/docker/login-action
       - name: Log into registry ${{ env.REGISTRY }}
-        if: github.event_name != 'pull_request'
+        if: env.PUSH == 'true'
         uses: docker/login-action@343f7c4344506bcbf9b4de18042ae17996df046d # v3.0.0
         with:
           registry: ${{ env.REGISTRY }}
@@ -84,21 +88,23 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.name }}
           # Git tag v2.0.0 -> image tag 2.0.0 (semver strips the leading "v").
           # Push to develop branch -> image tag "develop".
+          # Pull request #N -> image tag "pr-N".
           # No "latest" tag is published.
           flavor: |
             latest=false
           tags: |
             type=semver,pattern={{version}}
             type=raw,value=develop,enable=${{ github.ref == 'refs/heads/develop' }}
+            type=ref,event=pr
 
-      # Build the image, and push it only on tag/develop pushes (never on PRs)
+      # Build the image, and push it on tag/develop pushes and same-repo PRs
       # https://github.com/docker/build-push-action
       - name: Build and push Docker image
         id: build-and-push
         uses: docker/build-push-action@0565240e2d4ab88bba5387d719585280857ece09 # v5.0.0
         with:
           context: ${{ matrix.context }}
-          push: ${{ github.event_name != 'pull_request' }}
+          push: ${{ env.PUSH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.name }}
