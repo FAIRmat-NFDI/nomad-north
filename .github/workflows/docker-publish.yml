@@ -12,13 +12,13 @@ on:
     # (overwritten on every push), which the release's test deployment uses before
     # X.Y.Z is tagged.
     branches: [ "develop", "release/**" ]
-    # Publish images when a release tag (vX.Y.Z or X.Y.Z) is pushed.
-    tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
-      - '[0-9]+.[0-9]+.[0-9]+'
   # On PRs to main, only check that the images build. Nothing is pushed.
   pull_request:
     branches: [ "main" ]
+  # Release tags (vX.Y.Z) are published by release.yml, which calls this
+  # workflow. A called workflow sees the caller's event and ref, so the tag push
+  # gets the X.Y.Z image tags below.
+  workflow_call:
 
 # Cancel outdated runs when new commits are pushed to the same PR.
 concurrency:
@@ -91,7 +91,7 @@ jobs:
         with:
           # The image name is lowercased by the action (GHCR requires it).
           images: ${{ env.REGISTRY }}/${{ github.repository_owner }}/${{ matrix.name }}
-          # Git tag v2.0.0 -> image tag 2.0.0 (semver strips the leading "v").
+          # Git tag v2.0.0 (via release.yml) -> image tag 2.0.0 (semver strips the "v").
           # Push to develop branch -> image tag "develop".
           # Push to release/X.Y.Z branch -> image tag "X.Y.Z-rc" (release candidate).
           # No "latest" tag is published.
